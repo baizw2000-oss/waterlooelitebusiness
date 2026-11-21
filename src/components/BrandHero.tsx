@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { TabType } from '../types';
+import React, { useState, useMemo } from 'react';
+import { TabType, Merchant } from '../types';
 import { 
   ShieldCheck, 
   Sparkles, 
@@ -9,13 +9,26 @@ import {
   ArrowRight, 
   Search, 
   Building2,
-  Compass
+  Compass,
+  Star,
+  User,
+  MapPin
 } from 'lucide-react';
 import { WaterlooBusinessNewsTicker } from './WaterlooBusinessNewsTicker';
 import { GovernmentSupportHub } from './GovernmentSupportHub';
+import { MerchantAvatar } from './MerchantAvatar';
 import { useLanguage } from '../i18n/LanguageContext';
+import {
+  getLocalizedMerchantName,
+  getLocalizedMerchantSecondaryName,
+  translateCategory,
+  translateSystemText,
+  translateTier,
+} from '../i18n/domainTranslations';
 
 interface BrandHeroProps {
+  merchants: Merchant[];
+  onSelectMerchant: (merchant: Merchant) => void;
   setCurrentTab: (tab: TabType) => void;
   onSearchDirectory: (query: string) => void;
   onOpenSmartMatch: () => void;
@@ -24,7 +37,29 @@ interface BrandHeroProps {
   onOpenMerchantApply: () => void;
 }
 
+function getMerchantJoinTimestamp(m: Merchant): number {
+  const candidates = [m.appliedAt, m.reviewedAt, m.updatedAt];
+  for (const raw of candidates) {
+    if (raw) {
+      const ts = Date.parse(raw);
+      if (!Number.isNaN(ts)) return ts;
+    }
+  }
+  const idMatch = String(m.id || '').match(/(\d{10,})/);
+  if (idMatch) {
+    const num = Number(idMatch[1]);
+    if (!Number.isNaN(num)) return num;
+  }
+  const numericId = Number(m.id);
+  if (!Number.isNaN(numericId) && numericId > 0) {
+    return numericId;
+  }
+  return m.establishedYear ? new Date(m.establishedYear, 0, 1).getTime() : 0;
+}
+
 export const BrandHero: React.FC<BrandHeroProps> = ({
+  merchants,
+  onSelectMerchant,
   setCurrentTab,
   onSearchDirectory,
   onOpenSmartMatch,
@@ -34,6 +69,29 @@ export const BrandHero: React.FC<BrandHeroProps> = ({
 }) => {
   const { isEn, t } = useLanguage();
   const [searchInput, setSearchInput] = useState('');
+
+  // Active verified members sorted descending by join timestamp (newest first)
+  const latestMembers = useMemo(() => {
+    return merchants
+      .filter(
+        (m) =>
+          (m.auditStatus === 'APPROVED' || (!m.auditStatus && m.verified)) &&
+          !m.isDelisted
+      )
+      .slice()
+      .sort((a, b) => getMerchantJoinTimestamp(b) - getMerchantJoinTimestamp(a));
+  }, [merchants]);
+
+  // Ensure seamless infinite right-to-left marquee even when total member count is modest
+  const marqueeItems = useMemo(() => {
+    if (latestMembers.length === 0) return [];
+    const baseTrack: Merchant[] = [];
+    const targetMin = Math.max(latestMembers.length, 4);
+    while (baseTrack.length < targetMin) {
+      baseTrack.push(...latestMembers);
+    }
+    return [...baseTrack, ...baseTrack];
+  }, [latestMembers]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,7 +154,7 @@ export const BrandHero: React.FC<BrandHeroProps> = ({
                 Rooted in Ontario&apos;s Waterloo Technology Corridor (Waterloo / Kitchener / Cambridge), the{' '}
                 <strong className="text-[#0F172A] font-semibold">Waterloo Business Convergence Alliance (WBCA)</strong> unites premier leaders across wealth advisory, legal &amp; tax counsel, deep tech, executive education, and cross-border commerce. Every verified corporate member receives{' '}
                 <strong className="text-[#9E7425] font-semibold">
-                  official alliance endorsement, an independent ?merchant=ID direct profile, network-wide opportunity broadcasts
+                  official alliance endorsement, an independent corporate profile, network-wide opportunity broadcasts
                 </strong>
                 , and{' '}
                 <strong className="text-[#9E7425] font-semibold">
@@ -106,7 +164,7 @@ export const BrandHero: React.FC<BrandHeroProps> = ({
               </p>
             ) : (
               <p className="text-sm sm:text-base text-slate-700 leading-relaxed font-normal">
-                滑铁卢融商汇（WBCA）根植安大略省滑铁卢高科技走廊（Waterloo / Kitchener / Cambridge），汇聚产融投资、财税法务、科技创新、教育培训与跨境实业领军企业。我们为实名认证会员提供<strong className="text-[#9E7425] font-semibold">权威商会公信力背书、专属 ?merchant=ID 独立直达链接、全员商机邮件协同广播</strong>以及<strong className="text-[#9E7425] font-semibold">Gemini AI 商誉评价与智能撮合</strong>赋能。
+                滑铁卢融商汇（WBCA）根植安大略省滑铁卢高科技走廊（Waterloo / Kitchener / Cambridge），汇聚产融投资、财税法务、科技创新、教育培训与跨境实业领军企业。我们为实名认证会员提供<strong className="text-[#9E7425] font-semibold">权威商会公信力背书、专属独立直达主页、全员商机邮件协同广播</strong>以及<strong className="text-[#9E7425] font-semibold">Gemini AI 商誉评价与智能撮合</strong>赋能。
               </p>
             )}
           </div>
@@ -178,8 +236,128 @@ export const BrandHero: React.FC<BrandHeroProps> = ({
           </div>
         </div>
 
+        {/* Latest Verified Member Enterprises — Reverse-Chronological Flowing Marquee Showcase */}
+        <div className="relative z-10 mt-7 pt-5 border-t border-[#E8E6DF] space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 text-xs">
+              <span className="font-bold text-[#0F172A] flex items-center gap-1.5">
+                <Building2 className="w-4 h-4 text-[#C5A059]" />
+                <span>{t('最新入驻认证名商风采', 'Newly Verified Member Enterprises')}</span>
+              </span>
+              <span className="text-slate-300" aria-hidden="true">·</span>
+              <span className="text-[11px] text-slate-500 tabular-nums">
+                {t(`按入会时间倒序 · 已认证 ${latestMembers.length} 家`, `Newest first · ${latestMembers.length} verified`)}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCurrentTab('directory')}
+              className="text-xs font-semibold text-[#9E7425] hover:text-[#0F172A] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+            >
+              <span>{t('查看完整名商目录', 'View All Members')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {marqueeItems.length > 0 ? (
+            <div className="relative overflow-hidden py-1 -mx-1 px-1">
+              {/* Soft editorial side fade edges */}
+              <div className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-white to-transparent z-10" />
+              <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white to-transparent z-10" />
+
+              <div className="animate-merchant-marquee gap-4 items-stretch">
+                {marqueeItems.map((merchant, idx) => {
+                  const primaryName = getLocalizedMerchantName(merchant, isEn);
+                  const secondaryName = getLocalizedMerchantSecondaryName(merchant, isEn);
+                  const localizedTagline = translateSystemText(merchant.tagline, isEn);
+
+                  return (
+                    <button
+                      key={`${merchant.id}-${idx}`}
+                      type="button"
+                      onClick={() => onSelectMerchant(merchant)}
+                      className="w-[276px] sm:w-[304px] shrink-0 text-left p-4 rounded-xl bg-[#F7F7F5]/75 hover:bg-white border border-[#E8E6DF] hover:border-[#C5A059]/70 transition-all flex flex-col justify-between gap-2.5 group cursor-pointer"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start gap-3">
+                          <MerchantAvatar
+                            merchant={merchant}
+                            size="md"
+                            showBadge={true}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <h3 className="font-editorial text-sm font-bold text-[#0F172A] group-hover:text-[#9E7425] transition-colors truncate">
+                              {primaryName}
+                            </h3>
+                            {secondaryName && (
+                              <p className="text-[11px] text-slate-500 truncate">
+                                {secondaryName}
+                              </p>
+                            )}
+                            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 truncate">
+                              <span className="font-medium text-[#9E7425] truncate">
+                                {translateCategory(merchant.category, isEn)}
+                              </span>
+                              <span aria-hidden="true" className="text-slate-300">·</span>
+                              <span className="truncate">{translateTier(merchant.tier, isEn)}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {localizedTagline && (
+                          <p className="text-xs text-slate-600 line-clamp-1">
+                            {localizedTagline}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pt-2 border-t border-[#E8E6DF] flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1 text-[#0F172A] font-medium truncate min-w-0">
+                          <User className="w-3 h-3 text-[#C5A059] shrink-0" />
+                          <span className="truncate">{merchant.repName}</span>
+                          <span aria-hidden="true" className="text-slate-300 shrink-0">·</span>
+                          <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span className="truncate max-w-[84px]">{merchant.address}</span>
+                        </span>
+
+                        <span className="inline-flex items-center gap-1.5 shrink-0 tabular-nums font-semibold">
+                          <span className="inline-flex items-center gap-0.5 text-[#9E7425]">
+                            <Star className="w-3 h-3 fill-[#C5A059] text-[#C5A059]" />
+                            {merchant.rating}
+                          </span>
+                          <span className="text-emerald-700 inline-flex items-center gap-0.5">
+                            <ShieldCheck className="w-3 h-3" />
+                            {merchant.credibilityScore}
+                          </span>
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="px-4 py-3 rounded-xl bg-[#F7F7F5] border border-[#E8E6DF] flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+              <span>
+                {t(
+                  '名商展厅正在实时同步最新入驻企业，欢迎提交您的企业资料抢先点亮首屏席位。',
+                  'Verified member showcases sync in real time—submit your application above to feature your enterprise here.'
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={onOpenMerchantApply}
+                className="font-semibold text-[#9E7425] hover:underline whitespace-nowrap"
+              >
+                {t('立即申请入驻 →', 'Apply Now →')}
+              </button>
+            </div>
+          )}
+        </div>
+
         {/* Real-Time Google Search Grounded Waterloo Business News Ticker */}
-        <div className="relative z-10 mt-7 pt-5 border-t border-[#E8E6DF]">
+        <div className="relative z-10 mt-6 pt-5 border-t border-[#E8E6DF]">
           <WaterlooBusinessNewsTicker />
         </div>
       </section>

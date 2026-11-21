@@ -101,7 +101,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Clean Editorial Navigation */}
           <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1">
             {[
-              { id: 'home', label: t('首页愿景', 'Overview') },
+              { id: 'home', label: t('关于融商汇', 'About WBCA') },
               { id: 'directory', label: t('名商目录', 'Directory') },
               { id: 'help', label: t('商机互助圈', 'Mutual Aid') },
               { id: 'events', label: t('活动报名', 'Events') },

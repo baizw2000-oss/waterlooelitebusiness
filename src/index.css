@@ -107,8 +107,20 @@
   animation-play-state: paused;
 }
 
+.animate-merchant-marquee {
+  display: flex;
+  width: max-content;
+  animation: tickerMarquee 38s linear infinite;
+  will-change: transform;
+}
+
+.animate-merchant-marquee:hover {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-ticker {
+  .animate-ticker,
+  .animate-merchant-marquee {
     animation: none;
   }
 }
