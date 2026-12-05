@@ -70,8 +70,101 @@ import { useLanguage } from './i18n/LanguageContext';
 import {
   getLocalizedMerchantName,
   translateCategory,
+  translateSystemText,
   translateUserField,
 } from './i18n/domainTranslations';
+
+function upsertMetaTag(attrName: 'name' | 'property', attrValue: string, content: string) {
+  if (typeof document === 'undefined') return;
+  let el = document.head.querySelector(`meta[${attrName}="${attrValue}"]`) as HTMLMetaElement | null;
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attrName, attrValue);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+}
+
+function removeMetaTag(attrName: 'name' | 'property', attrValue: string) {
+  if (typeof document === 'undefined') return;
+  const el = document.head.querySelector(`meta[${attrName}="${attrValue}"]`);
+  if (el) el.remove();
+}
+
+function upsertCanonicalLink(href: string) {
+  if (typeof document === 'undefined') return;
+  let link = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+  if (!link) {
+    link = document.createElement('link');
+    link.setAttribute('rel', 'canonical');
+    document.head.appendChild(link);
+  }
+  link.setAttribute('href', href);
+}
+
+function upsertMerchantJsonLd(merchant: Merchant | null, canonicalUrl: string, isEn: boolean) {
+  if (typeof document === 'undefined') return;
+  const scriptId = 'wbca-dynamic-merchant-jsonld';
+  const existing = document.getElementById(scriptId);
+
+  if (!merchant) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  const mName = getLocalizedMerchantName(merchant, isEn);
+  const mCat = translateCategory(merchant.category, isEn);
+  const mDesc = translateSystemText(merchant.tagline || merchant.description, isEn);
+  const logoCandidate = (merchant.photoUrl || merchant.logo || '').trim();
+  const resolvedImage =
+    logoCandidate.startsWith('https://') || logoCandidate.startsWith('http://')
+      ? logoCandidate
+      : logoCandidate.startsWith('/') && typeof window !== 'undefined'
+        ? `${window.location.origin}${logoCandidate}`
+        : undefined;
+
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'LocalBusiness',
+    '@id': canonicalUrl,
+    name: mName,
+    alternateName: isEn ? merchant.name : merchant.nameEn || merchant.name,
+    description: mDesc || `${mName} - ${mCat}`,
+    url: canonicalUrl,
+    ...(resolvedImage ? { image: resolvedImage } : {}),
+    ...(merchant.phone ? { telephone: merchant.phone } : {}),
+    ...(merchant.email ? { email: merchant.email } : {}),
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: merchant.address || 'Waterloo, ON',
+      addressLocality: 'Waterloo',
+      addressRegion: 'ON',
+      addressCountry: 'CA',
+    },
+    ...(merchant.rating
+      ? {
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: merchant.rating,
+            reviewCount: Math.max(merchant.reviewCount || 1, 1),
+          },
+        }
+      : {}),
+    memberOf: {
+      '@type': 'Organization',
+      name: 'Waterloo Business Convergence Alliance (WBCA)',
+    },
+  };
+
+  let script = existing as HTMLScriptElement | null;
+  if (!script) {
+    script = document.createElement('script');
+    script.id = scriptId;
+    script.type = 'application/ld+json';
+    document.head.appendChild(script);
+  }
+  script.textContent = JSON.stringify(jsonLd);
+}
 
 const INITIAL_USER_PROFILE: UserProfile = {
   uid: 'weba-member-real-001',
@@ -209,7 +302,6 @@ export default function App() {
             if (found && !deepLinkResolvedRef.current) {
               deepLinkResolvedRef.current = true;
               setSelectedMerchantForDetail(found);
-              document.title = `${getLocalizedMerchantName(found, isEn)} (${translateCategory(found.category, isEn)}) | ${t('滑铁卢融商汇企业认证档案', 'WBCA Verified Corporate Profile')}`;
               // Ensure this merchant is in the merchants state for consistent UI navigation
               setMerchants((prev) => {
                 if (prev.some((m) => String(m.id) === String(found.id))) return prev;
@@ -234,33 +326,105 @@ export default function App() {
       if (found) {
         deepLinkResolvedRef.current = true;
         setSelectedMerchantForDetail(found);
-        document.title = `${getLocalizedMerchantName(found, isEn)} (${translateCategory(found.category, isEn)}) | ${t('滑铁卢融商汇企业认证档案', 'WBCA Verified Corporate Profile')}`;
       }
     }
   }, [merchants]);
 
-  // Sync document title and canonical URL parameter when merchant modal opens/closes or language switches
+  // Dynamically sync canonical URL, OpenGraph tags, Twitter cards, description, and Schema.org JSON-LD
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
       const url = new URL(window.location.href);
+      const baseCanonical = `${url.origin}${url.pathname}`;
+      document.documentElement.lang = isEn ? 'en-CA' : 'zh-CN';
+
       if (selectedMerchantForDetail) {
         detailModalWasOpenRef.current = true;
         const mName = getLocalizedMerchantName(selectedMerchantForDetail, isEn);
         const mCat = translateCategory(selectedMerchantForDetail.category, isEn);
-        document.title = `${mName} (${mCat}) | ${t('滑铁卢融商汇企业认证档案', 'WBCA Verified Corporate Profile')}`;
+        const mTagline = translateSystemText(selectedMerchantForDetail.tagline, isEn);
+        const mDescRaw = translateSystemText(selectedMerchantForDetail.description, isEn);
+        const mAddress = selectedMerchantForDetail.address || 'Waterloo, ON';
+
         url.searchParams.set('merchant', String(selectedMerchantForDetail.id));
+        const merchantCanonicalUrl = `${baseCanonical}?merchant=${encodeURIComponent(
+          String(selectedMerchantForDetail.id)
+        )}`;
         window.history.replaceState({}, '', url.toString());
-      } else {
-        document.title = isEn
-          ? 'Waterloo Business Convergence Alliance (WBCA) | Official Executive Portal'
-          : 'Waterloo Business Convergence Alliance | 滑铁卢融商汇';
-        if (detailModalWasOpenRef.current) {
-          if (url.searchParams.has('merchant')) {
-            url.searchParams.delete('merchant');
-            window.history.replaceState({}, '', url.toString());
-          }
+
+        const pageTitle = `${mName} (${mCat}) | ${t(
+          '滑铁卢融商汇认证企业档案',
+          'WBCA Verified Enterprise Profile'
+        )}`;
+        const summarySnippet = (mTagline || mDescRaw || '').replace(/\s+/g, ' ').trim();
+        const pageDescription = isEn
+          ? `${mName} (${mCat}) in ${mAddress}. ${summarySnippet ? summarySnippet + ' ' : ''}Explore verified WBCA corporate credentials and direct contact options.`.slice(
+              0,
+              160
+            )
+          : `${mName}（${mCat} · ${mAddress}）${summarySnippet ? '：' + summarySnippet + '。' : '，'}滑铁卢融商汇实名认证企业直达档案与商誉凭证。`.slice(
+              0,
+              160
+            );
+
+        document.title = pageTitle;
+        upsertCanonicalLink(merchantCanonicalUrl);
+        upsertMetaTag('name', 'description', pageDescription);
+        upsertMetaTag('property', 'og:type', 'profile');
+        upsertMetaTag('property', 'og:url', merchantCanonicalUrl);
+        upsertMetaTag('property', 'og:title', pageTitle);
+        upsertMetaTag('property', 'og:description', pageDescription);
+        upsertMetaTag('property', 'og:locale', isEn ? 'en_CA' : 'zh_CN');
+        upsertMetaTag('name', 'twitter:title', pageTitle);
+        upsertMetaTag('name', 'twitter:description', pageDescription);
+
+        const imgCandidate = (
+          selectedMerchantForDetail.photoUrl ||
+          selectedMerchantForDetail.logo ||
+          ''
+        ).trim();
+        const resolvedOgImage =
+          imgCandidate.startsWith('https://') || imgCandidate.startsWith('http://')
+            ? imgCandidate
+            : imgCandidate.startsWith('/')
+              ? `${url.origin}${imgCandidate}`
+              : '';
+        if (resolvedOgImage) {
+          upsertMetaTag('property', 'og:image', resolvedOgImage);
+          upsertMetaTag('name', 'twitter:image', resolvedOgImage);
+        } else {
+          removeMetaTag('property', 'og:image');
+          removeMetaTag('name', 'twitter:image');
         }
+
+        upsertMerchantJsonLd(selectedMerchantForDetail, merchantCanonicalUrl, isEn);
+      } else {
+        if (detailModalWasOpenRef.current && url.searchParams.has('merchant')) {
+          url.searchParams.delete('merchant');
+          window.history.replaceState({}, '', url.toString());
+        }
+
+        const defaultTitle = isEn
+          ? 'Waterloo Business Convergence Alliance (WBCA) | Executive Portal'
+          : 'Waterloo Business Convergence Alliance | 滑铁卢融商汇';
+        const defaultDescription = isEn
+          ? 'Bilingual Waterloo Region verified enterprise directory, B2B mutual aid broadcasts, municipal SME grants, and AI executive matchmaking.'
+          : '滑铁卢融商汇官方双语平台：汇聚滑铁卢地区认证企业名录、商机互助协同、高管峰会与 AI 智能撮合引擎。';
+
+        document.title = defaultTitle;
+        upsertCanonicalLink(baseCanonical);
+        upsertMetaTag('name', 'description', defaultDescription);
+        upsertMetaTag('property', 'og:type', 'website');
+        upsertMetaTag('property', 'og:url', baseCanonical);
+        upsertMetaTag('property', 'og:title', defaultTitle);
+        upsertMetaTag('property', 'og:description', defaultDescription);
+        upsertMetaTag('property', 'og:locale', isEn ? 'en_CA' : 'zh_CN');
+        upsertMetaTag('name', 'twitter:title', defaultTitle);
+        upsertMetaTag('name', 'twitter:description', defaultDescription);
+        removeMetaTag('property', 'og:image');
+        removeMetaTag('name', 'twitter:image');
+
+        upsertMerchantJsonLd(null, baseCanonical, isEn);
       }
     } catch (e) {}
   }, [selectedMerchantForDetail, isEn, t]);
